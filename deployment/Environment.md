@@ -197,13 +197,21 @@ TLS between PlanDev services and Postgres is opt-in. Set the same two variables 
 | `verify-ca`           | Yes       | Yes                               | No                 |
 | `verify-full`         | Yes       | Yes                               | Yes                |
 
-- `verify-full` is recommended for production.
+- Use `verify-full` in production: it is the only mode that protects against an impostor server. Use `verify-ca` only when the host name PlanDev connects to cannot appear in the server certificate. `require` only encrypts; it does not prove which server you are talking to.
 - `verify-ca` and `verify-full` require `PLANDEV_DB_SSL_ROOT_CERT`, the path inside the container to a PEM file containing one or more CA certificates (for example the [AWS RDS global bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)). Mount it read-only.
 - Services refuse to start if the mode is not one of the values above, if a `verify-*` mode is set without a root certificate, if the root certificate file is missing, unreadable or not a valid PEM certificate, or if `PLANDEV_DB_SSL_ROOT_CERT` is set while the mode is unset or `disable`. `prefer` and `allow` are intentionally not supported because they can fall back to an unencrypted connection.
-- In `require` mode the server certificate is not verified, even if `PLANDEV_DB_SSL_ROOT_CERT` is set (the file is still validated at startup). This matches pgjdbc; note that libpq (used by Hasura) instead verifies the chain when a root certificate is given.
+- `require` does not behave the same in every client, so do not rely on it for certificate checks (see the table below). Use `verify-ca` or `verify-full` wherever verification matters.
 - When both variables are unset, nothing changes: the Java services keep the pgjdbc default (`prefer`: TLS without verification if the server offers it, otherwise plaintext) and the Node services keep the node-postgres default (no TLS unless the standard `PGSSLMODE` variable is set).
 - Empty values (e.g. `PLANDEV_DB_SSL_MODE: ""`) are treated as unset.
 - Restart the services after replacing the CA bundle; the Node services read it once at startup.
+
+`require` behaviour by client:
+
+| Client | Driver | With no root certificate | With a root certificate |
+|--------|--------|--------------------------|-------------------------|
+| Merlin, Merlin Worker, Scheduler, Scheduler Worker, Workspaces | pgjdbc 42.6 | Not verified | Not verified. `PLANDEV_DB_SSL_ROOT_CERT` is validated at startup but not used. |
+| Action Server, Sequencing, Gateway | node-postgres | Not verified | Not verified. `PLANDEV_DB_SSL_ROOT_CERT` is validated at startup but not used. |
+| Hasura | libpq (`sslmode=require` in the URL) | Not verified | Chain verified as in `verify-ca` (host name not checked). This applies to `sslrootcert` in the URL, or to a `~/.postgresql/root.crt` file in the container. |
 
 ### Hasura
 
